@@ -11,6 +11,7 @@ respeitando o intervalo mínimo, o limite por dia e o horário de silêncio.
 
 import hashlib
 import re
+import subprocess
 import html
 import json
 import os
@@ -96,6 +97,15 @@ SHOPEE_SECRET = os.environ.get("SHOPEE_SECRET", "")
 
 SHOPEE_URL = "https://open-api.affiliate.shopee.com.br/graphql"
 ARQ_ESTADO = "postados.json"
+ARQ_VITRINE = "vitrine/produtos.json"   # lista que a vitrine decasaedolar.netlify.app lê
+DIAS_NA_VITRINE = 30                    # oferta sai da vitrine depois de 30 dias
+# categoria do robô -> categoria da vitrine
+CATEGORIA_VITRINE = {
+    "Cozinha": "cozinha", "Organização": "organizacao", "Limpeza": "limpeza",
+    "Quarto": "quarto", "Banheiro": "banheiro", "Lavanderia": "banheiro",
+    "Decoração": "decoracao", "Sala": "decoracao", "Jardim": "decoracao",
+    "Casa Inteligente": "utilidades", "Utilidades": "utilidades",
+}
 ARQ_FILA = "fila.txt"
 FUSO = timezone(timedelta(hours=-3))  # horário de Brasília
 
@@ -271,6 +281,43 @@ def pegar_da_shopee(estado):
 
 
 # ---------------------------------------------------------------------
+# Vitrine (site): cada oferta postada entra na lista com um número fixo
+# ---------------------------------------------------------------------
+def adicionar_na_vitrine(o, estado, agora):
+    try:
+        try:
+            with open(ARQ_VITRINE, encoding="utf-8") as f:
+                lista = json.load(f)
+        except FileNotFoundError:
+            lista = []
+        if any(p.get("id") == o["id"] for p in lista):
+            return
+        ultimo = max([p.get("n", 0) for p in lista] + [estado.get("vitrine_n", 0)])
+        estado["vitrine_n"] = ultimo + 1
+        preco = o.get("preco")
+        antigo = o.get("preco_antigo")
+        lista.append({
+            "n": estado["vitrine_n"], "id": o["id"], "nome": o.get("nome", "")[:140],
+            "cat": CATEGORIA_VITRINE.get(o.get("categoria", ""), ""),
+            "preco": round(preco, 2) if preco else None,
+            "preco_antigo": round(antigo, 2) if antigo else None,
+            "link": o["link"], "img": o.get("imagem", ""),
+            "data": agora.strftime("%Y-%m-%d"),
+        })
+        limite = (agora - timedelta(days=DIAS_NA_VITRINE)).strftime("%Y-%m-%d")
+        lista = [p for p in lista if p.get("data", "9999") >= limite]
+        os.makedirs(os.path.dirname(ARQ_VITRINE), exist_ok=True)
+        with open(ARQ_VITRINE, "w", encoding="utf-8") as f:
+            json.dump(lista, f, ensure_ascii=False, indent=1)
+        # entra no mesmo commit do postados.json que o GitHub Actions já faz
+        subprocess.run(["git", "add", ARQ_VITRINE], check=False,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        print(f"Na vitrine como produto nº {estado['vitrine_n']}")
+    except Exception as e:  # a vitrine nunca pode atrapalhar o post no Telegram
+        print("Erro ao atualizar a vitrine:", e)
+
+
+# ---------------------------------------------------------------------
 # Principal
 # ---------------------------------------------------------------------
 def main():
@@ -306,6 +353,7 @@ def main():
         estado["postados"].append(oferta["id"])
         estado["posts_hoje"] += 1
         estado["ultimo_post"] = time.time()
+        adicionar_na_vitrine(oferta, estado, agora)
         if indice_fila is not None:
             remover_da_fila(indice_fila)
     salvar_estado(estado)
