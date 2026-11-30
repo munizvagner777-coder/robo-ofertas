@@ -301,6 +301,7 @@ def adicionar_na_vitrine(o, estado, agora):
             "cat": CATEGORIA_VITRINE.get(o.get("categoria", ""), ""),
             "preco": round(preco, 2) if preco else None,
             "preco_antigo": round(antigo, 2) if antigo else None,
+            "desconto": int(o["desconto"]) if o.get("desconto") else None,
             "link": o["link"], "img": o.get("imagem", ""),
             "data": agora.strftime("%Y-%m-%d"),
         })
