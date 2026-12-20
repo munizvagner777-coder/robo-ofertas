@@ -71,12 +71,49 @@ PALAVRAS_CHAVE = [
     ("Utilidades", "mixer de mão"),
 ]
 
-# Produtos com estas palavras no nome são descartados (fora do nicho casa).
+# NICHO FEMININO (acrescentado em dez/2026): cabelo, skin care, maquiagem, pele e roupas.
+PALAVRAS_FEMININO = [
+    ("Cabelo", "escova secadora"),
+    ("Skin Care", "sérum facial vitamina c"),
+    ("Maquiagem", "paleta de sombras"),
+    ("Pele", "hidratante corporal"),
+    ("Roupas", "vestido feminino"),
+    ("Cabelo", "máscara capilar"),
+    ("Skin Care", "protetor solar facial"),
+    ("Maquiagem", "base líquida"),
+    ("Pele", "óleo corporal"),
+    ("Roupas", "conjunto feminino"),
+    ("Cabelo", "chapinha prancha"),
+    ("Skin Care", "limpador facial"),
+    ("Maquiagem", "kit pincel maquiagem"),
+    ("Pele", "esfoliante corporal"),
+    ("Roupas", "blusa feminina"),
+    ("Cabelo", "kit shampoo condicionador"),
+    ("Skin Care", "ácido hialurônico"),
+    ("Maquiagem", "batom matte"),
+    ("Pele", "body splash"),
+    ("Roupas", "calça feminina"),
+]
+
+# Junta as duas listas intercaladas: 2 de casa, 1 feminino.
+_casa, _fem, PALAVRAS_CHAVE = list(PALAVRAS_CHAVE), list(PALAVRAS_FEMININO), []
+while _casa or _fem:
+    PALAVRAS_CHAVE += _casa[:2] + _fem[:1]
+    _casa, _fem = _casa[2:], _fem[1:]
+CATEGORIAS_FEMININO = {c for c, _ in PALAVRAS_FEMININO}
+
+# Produtos com estas palavras no nome são descartados nas buscas de CASA
+# (nas buscas do nicho feminino elas não valem, só PALAVRAS_PROIBIDAS_FEMININO).
 PALAVRAS_PROIBIDAS = [
     "carro", "automotivo", "automotiva", "moto", "capinha", "celular", "maquiagem", "batom",
     "camiseta", "vestido", "calça", "tênis", "sandália", "bolsa feminina",
     "brinquedo", "pet", "cachorro", "gato", "game", "videogame", "fone de ouvido",
     "perfume", "lingerie", "biquíni",
+]
+
+PALAVRAS_PROIBIDAS_FEMININO = [
+    "carro", "automotivo", "moto", "capinha", "celular", "brinquedo", "infantil",
+    "masculino", "masculina", "pet", "cachorro", "gato", "game", "lingerie", "sex", "erótico",
 ]
 
 DESCONTO_MINIMO = 20        # % — só posta se tiver pelo menos esse desconto
@@ -105,6 +142,8 @@ CATEGORIA_VITRINE = {
     "Quarto": "quarto", "Banheiro": "banheiro", "Lavanderia": "banheiro",
     "Decoração": "decoracao", "Sala": "decoracao", "Jardim": "decoracao",
     "Casa Inteligente": "utilidades", "Utilidades": "utilidades",
+    "Cabelo": "cabelo", "Skin Care": "skincare", "Maquiagem": "maquiagem",
+    "Pele": "pele", "Roupas": "roupas",
 }
 ARQ_FILA = "fila.txt"
 FUSO = timezone(timedelta(hours=-3))  # horário de Brasília
@@ -147,7 +186,8 @@ def montar_texto(o):
     nome = html.escape(o["nome"][:120])
     linhas = []
     if o.get("categoria"):
-        linhas.append(f"🏠 <b>#{o['categoria'].replace(' ', '')}</b>")
+        emoji = "💄" if o["categoria"] in CATEGORIAS_FEMININO else "🏠"
+        linhas.append(f"{emoji} <b>#{o['categoria'].replace(' ', '')}</b>")
     linhas += [f"🔥 <b>{nome}</b>", ""]
     if o.get("preco_antigo") and o.get("desconto"):
         linhas.append(f"De <s>{reais(o['preco_antigo'])}</s> por <b>{reais(o['preco'])}</b>  (-{o['desconto']}%)")
@@ -266,7 +306,8 @@ def pegar_da_shopee(estado):
             if pid in ja_postados or not p.get("offerLink"):
                 continue
             nome_min = (p.get("productName") or "").lower()
-            if any(re.search(r"\b" + re.escape(w) + r"\b", nome_min) for w in PALAVRAS_PROIBIDAS):
+            proibidas = PALAVRAS_PROIBIDAS_FEMININO if categoria in CATEGORIAS_FEMININO else PALAVRAS_PROIBIDAS
+            if any(re.search(r"\b" + re.escape(w) + r"\b", nome_min) for w in proibidas):
                 continue
             if desconto < DESCONTO_MINIMO or nota < NOTA_MINIMA or vendas < VENDAS_MINIMAS:
                 continue
@@ -303,6 +344,7 @@ def adicionar_na_vitrine(o, estado, agora):
             "preco_antigo": round(antigo, 2) if antigo else None,
             "desconto": int(o["desconto"]) if o.get("desconto") else None,
             "link": o["link"], "img": o.get("imagem", ""),
+            "vendas": int(o["vendas"]) if o.get("vendas") else None,
             "data": agora.strftime("%Y-%m-%d"),
         })
         limite = (agora - timedelta(days=DIAS_NA_VITRINE)).strftime("%Y-%m-%d")
